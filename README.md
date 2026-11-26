@@ -57,7 +57,7 @@ Each accepts 0–1,000 ms. A reset button restores these defaults. Hover entry w
 
 ### Less repeated background work
 
-Desktop discovery still polls every **1.5 seconds**, with local hooks supplying low-latency events. Bounded caches reuse parsed Codex/Claude transcript activity and Claude session records when their files have not changed. File changes invalidate cached results; errors and files modified during parsing are not cached. A cancelled discovery loop cannot apply its final result after shutdown.
+Desktop discovery still polls, waiting **1.5 seconds** after each scan, with local hooks supplying low-latency events. Claude sessions idle for more than two hours are dropped using file timestamps before their transcripts are read. On one machine with several hundred idle sessions, this cut a repeated scan from about 2.4 s to under 0.3 s. Bounded caches reuse parsed Codex/Claude transcript activity and Claude session records when their files have not changed. File changes invalidate cached results; errors and files modified during parsing are not cached. A cancelled discovery loop cannot apply its final result after shutdown.
 
 The portable cache checks cover unchanged files, replacement/truncation, deletion, failed reads, writes during parsing, and eviction. In one synthetic 100-poll run, parsing dropped from 100 times to once: **307 ms uncached versus 8 ms cached**. This measures one parsing path, not overall CPU usage or battery life.
 
@@ -119,9 +119,12 @@ Session titles and other agent content can appear in the panel and local event h
 ```bash
 swift build
 zsh Scripts/test-file-cache.sh
+zsh Scripts/test-discovery.sh
+zsh Scripts/test-claude-activity.sh
+zsh Scripts/test-instance-lock.sh
 ```
 
-The cache checks use `swiftc` directly and do not require XCTest or full Xcode. Set `SDKROOT` as above if needed. They also print the synthetic parsing benchmark.
+The checks use `swiftc` directly and do not require XCTest or full Xcode. Set `SDKROOT` as above if needed. The cache checks also print the synthetic parsing benchmark. Open performance work is tracked in [PERFORMANCE-TASKS.md](PERFORMANCE-TASKS.md), with the measurement protocol in [PROFILING.md](PROFILING.md).
 
 | Location | Purpose |
 |---|---|
@@ -129,8 +132,8 @@ The cache checks use `swiftc` directly and do not require XCTest or full Xcode. 
 | `Sources/coder-bar/` | SwiftUI views, AppKit panel, settings, and application lifecycle |
 | `Sources/coder-bar-hook/` | Agent hook forwarder |
 | `Sources/coder-bar-ctl/` | Configure, remove, inspect, and discover commands |
-| `Scripts/` | Build, packaging, installation, icon generation, and cache checks |
-| `Tests/CoderBarKitTests/` | Portable file-cache regression checks |
+| `Scripts/` | Build, packaging, installation, Finder icon application, and regression checks |
+| `Tests/CoderBarKitTests/` | Portable regression checks for caching, discovery, Claude activity, and the instance lock |
 | `docs/images/` | Screenshots and historical product artwork |
 | `website/` | Product website with current branding, layered app preview, and feature overview |
 
