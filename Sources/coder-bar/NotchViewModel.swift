@@ -14,6 +14,9 @@ final class NotchViewModel: ObservableObject {
 
     var compactWidth: CGFloat { compactLeftWidth + compactNotchWidth + compactRightWidth }
 
+    @Published private(set) var isPeeking = false
+    var recessedHeight: CGFloat { compactHeight + (isPeeking ? 5 : 0) }
+
     @Published var isExpanded = false
     @Published var isAlertFlashing = false
     @Published var cycleIndex = 0
@@ -39,36 +42,38 @@ final class NotchViewModel: ObservableObject {
     // MARK: - Hover
 
     func pointerEntered(_ inside: Bool) {
-        if inside {
-            guard model?.hoverToExpand != false,
-                  !isExpanded
-            else { return }
-            hoverTimer?.invalidate()
-            hoverTimer = Timer.scheduledTimer(
-                withTimeInterval: max(model?.hoverDelaySeconds ?? 0.02, cooldownUntil.timeIntervalSinceNow),
-                repeats: false
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.expand()
-                }
-            }
-        } else {
+        guard !isExpanded else { return }
+        let peek = inside && model?.panelTriggerMode == .click
+        if peek != isPeeking {
+            isPeeking = peek
+            controller?.position(expanded: false, animated: true)
+        }
+        guard inside, model?.panelTriggerMode == .hover else {
             hoverTimer?.invalidate()
             hoverTimer = nil
+            return
+        }
+        guard hoverTimer == nil else { return }
+        hoverTimer = Timer.scheduledTimer(
+            withTimeInterval: max(model?.hoverDelaySeconds ?? 0.02, cooldownUntil.timeIntervalSinceNow),
+            repeats: false
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.hoverTimer = nil
+                if self.controller?.pointerInTriggerZone == true { self.expand() }
+            }
         }
     }
 
     // MARK: - Expand / collapse
-
-    func toggle() {
-        if isExpanded { collapse() } else { expand() }
-    }
 
     func expand(transient: Bool = false) {
         guard !isExpanded else { return }
         cancelScheduledCollapse()
         hoverTimer?.invalidate()
         hoverTimer = nil
+        isPeeking = false
         controller?.setExpanded(true)
         withAnimation(
             .timingCurve(0.42, 0.00, 0.58, 1.00,
@@ -209,12 +214,6 @@ final class NotchViewModel: ObservableObject {
                 }
             }
         }
-    }
-
-    /// Mouse entered the menu-bar zone above the island (original's
-    /// `_isMouseInMenuBarZone`) — treat like a hover.
-    func zoneEntered() {
-        pointerEntered(true)
     }
 
     // MARK: - Drag

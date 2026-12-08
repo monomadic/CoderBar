@@ -2,6 +2,10 @@ import SwiftUI
 import UserNotifications
 import CoderBarKit
 
+enum PanelTriggerMode: String {
+    case click, hover
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     static let shared: AppModel = AppModel()
@@ -31,8 +35,11 @@ final class AppModel: ObservableObject {
     @Published var soundsEnabled: Bool {
         didSet { UserDefaults.standard.set(soundsEnabled, forKey: "soundsEnabled") }
     }
-    @Published var hoverToExpand: Bool {
-        didSet { UserDefaults.standard.set(hoverToExpand, forKey: "hoverToExpand") }
+    @Published var panelTriggerMode: PanelTriggerMode {
+        didSet {
+            UserDefaults.standard.set(panelTriggerMode.rawValue, forKey: "panelTriggerMode")
+            islandController?.triggerModeDidChange()
+        }
     }
     @Published var autoCollapseOnMouseLeave: Bool {
         didSet {
@@ -197,8 +204,8 @@ final class AppModel: ObservableObject {
             ? true : d.bool(forKey: "autoExpandOnAlert")
         soundsEnabled = d.object(forKey: "soundsEnabled") == nil
             ? true : d.bool(forKey: "soundsEnabled")
-        hoverToExpand = d.object(forKey: "hoverToExpand") == nil
-            ? true : d.bool(forKey: "hoverToExpand")
+        panelTriggerMode = d.string(forKey: "panelTriggerMode").flatMap(PanelTriggerMode.init(rawValue:))
+            ?? (d.object(forKey: "hoverToExpand") as? Bool == true ? .hover : .click)
         autoCollapseOnMouseLeave = d.object(forKey: "autoCollapseOnMouseLeave") == nil
             ? true : d.bool(forKey: "autoCollapseOnMouseLeave")
         hoverDelaySeconds = d.object(forKey: "hoverDelaySeconds") == nil

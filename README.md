@@ -19,7 +19,7 @@ This is [monomadic's fork](https://github.com/monomadic/CoderBar) of [helloyulif
 ## How you use it
 
 - **Minimized:** a small app icon and animated activity bars sit to the left of the notch; a session-count pill sits to the right. The panel uses the display's notch width rather than leaving a large empty gap.
-- **Expanded:** hover over or click the panel to see sessions, projects, current activity, models, and reasoning effort. The height follows the content up to the configured maximum, then scrolls.
+- **Expanded:** by default, the recessed panel peeks when you point at it. Click to see sessions, projects, current activity, models, and reasoning effort. The height follows the content up to the configured maximum, then scrolls.
 - **Return to work:** click a session to activate the associated app, terminal, or tmux pane, depending on the integration. Completed activity is simply labeled **Done**.
 - **Respond when supported:** hook integrations can surface approval requests, plan reviews, questions, task plans, and sub-agents. Available controls depend on the agent and event source.
 - **Tune it:** open the gear button for display placement, panel size, visible fields, notifications, sound, and hover behavior.
@@ -53,7 +53,7 @@ Expansion and collapse keep the panel attached to the notch. Icon animation no l
 | Collapse animation | 100 ms |
 | Mouse-leave delay | 20 ms |
 
-Each accepts 0–1,000 ms. A reset button restores these defaults. Hover entry works from any direction.
+Each accepts 0–1,000 ms. A reset button restores these defaults. Choose Hover in General → Expand to open the panel after the hover delay. Both trigger modes respond to the notch and the visible recessed panel.
 
 ### Less repeated background work
 

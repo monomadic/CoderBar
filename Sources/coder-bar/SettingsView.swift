@@ -73,9 +73,12 @@ struct SettingsView: View {
                 Toggle("Open at login", isOn: $model.launchAtLogin)
             }
             settingsGroup("Expand") {
-                Toggle("Expand panel on hover", isOn: $model.hoverToExpand)
+                Picker("Panel trigger", selection: $model.panelTriggerMode) {
+                    Text("Click").tag(PanelTriggerMode.click)
+                    Text("Hover").tag(PanelTriggerMode.hover)
+                }
                 timingControl("Hover delay", seconds: $model.hoverDelaySeconds)
-                    .disabled(!model.hoverToExpand)
+                    .disabled(model.panelTriggerMode != .hover)
                 timingControl("Expansion animation", seconds: $model.expansionDurationSeconds)
             }
             settingsGroup("Collapse") {

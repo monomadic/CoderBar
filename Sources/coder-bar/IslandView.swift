@@ -248,13 +248,13 @@ struct IslandView: View {
             if NSEvent.modifierFlags.contains(.option) {
                 island.cycle()
             } else {
-                island.toggle()
+                island.expand()
             }
         } label: {
             collapsedIslandContent
                 .frame(
                     width: island.compactWidth,
-                    height: island.compactHeight
+                    height: island.recessedHeight
                 )
                 .contentShape(
                     TopAttachedPanelShape(topRadius: 0, bottomRadius: 12)

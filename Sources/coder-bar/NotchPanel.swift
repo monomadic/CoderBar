@@ -12,6 +12,11 @@ final class NotchPanel: NSPanel {
     }
 }
 
+/// Let a single click open the island while another app is active.
+private final class IslandHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// Hosts SwiftUI without putting the hosting view into an Auto Layout graph.
 ///
 /// SwiftUI updates its private focus views while a resizable panel is being
@@ -73,7 +78,8 @@ final class NotchPanelController: NSWindowController, ObservableObject {
     private var notificationObservers: [NSObjectProtocol] = []
     private var resizeTask: Task<Void, Never>?
     private var frameAnimationTimer: Timer?
-    private var previousMouseLocation: CGPoint?
+    private var recessedFrame = NSRect.zero
+    private var notchFrame = NSRect.zero
     /// The reference panel changes its real window frame continuously. Keeping
     /// the top edge fixed while width and height animate avoids the flash/jump
     /// caused by allocating a full-size transparent canvas first.
@@ -141,7 +147,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
 
         let rootView = IslandView(island: island)
             .environmentObject(model)
-        let hostingView = NSHostingView(rootView: rootView)
+        let hostingView = IslandHostingView(rootView: rootView)
         hostingView.sizingOptions = []
         hostingView.focusRingType = .none
 
@@ -196,7 +202,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
     }
 
     func position(expanded: Bool, animated: Bool) {
-        guard let panel, let screen = screenForPanel() else {
+        guard panel != nil, let screen = screenForPanel() else {
             reportGeometryFailure("Cannot position panel because its window or target screen is missing")
             return
         }
@@ -225,6 +231,15 @@ final class NotchPanelController: NSWindowController, ObservableObject {
         origin.y = max(origin.y, screenFrame.minY + 4)
 
         let targetFrame = NSRect(origin: origin, size: windowSize)
+        if !expanded {
+            recessedFrame = targetFrame
+        }
+        if island.compactNotchWidth > 0, let left = screen.auxiliaryTopLeftArea {
+            notchFrame = NSRect(x: left.maxX, y: screen.frame.maxY - screen.safeAreaInsets.top,
+                                width: island.compactNotchWidth, height: screen.safeAreaInsets.top)
+        } else {
+            notchFrame = .zero
+        }
         animateFrame(to: targetFrame, expanded: expanded, animated: animated)
 
         logFrame(
@@ -285,6 +300,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
 
     func displayTargetDidChange() {
         position(expanded: island.isExpanded, animated: false)
+        if !island.isExpanded { island.pointerEntered(pointerInTriggerZone) }
     }
 
     func refreshLayout(animated: Bool = true) {
@@ -335,7 +351,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
         guard expanded else {
             return CGSize(
                 width: island.compactWidth,
-                height: island.compactHeight
+                height: island.recessedHeight
             )
         }
 
@@ -385,9 +401,9 @@ final class NotchPanelController: NSWindowController, ObservableObject {
     private func installEventMonitors() {
         guard eventMonitors.isEmpty else { return }
 
-        if let globalClick = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
+        if let globalClick = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
             MainActor.assumeIsolated {
-                self?.handleOutsideClick(at: NSEvent.mouseLocation)
+                self?.handleClick(at: NSEvent.mouseLocation, modifiers: event.modifierFlags, deliveredToPanel: false)
             }
         }) {
             eventMonitors.append(globalClick)
@@ -397,7 +413,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
 
         if let localClick = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
             MainActor.assumeIsolated {
-                self?.handleOutsideClick(at: NSEvent.mouseLocation)
+                self?.handleClick(at: NSEvent.mouseLocation, modifiers: event.modifierFlags, deliveredToPanel: event.window === self?.panel)
             }
             return event
         }) {
@@ -589,18 +605,32 @@ final class NotchPanelController: NSWindowController, ObservableObject {
         return intersection.width * intersection.height
     }
 
-    private func handleOutsideClick(at screenPoint: CGPoint) {
-        guard island.isExpanded, let panel, !panel.frame.contains(screenPoint) else {
-            return
+    var pointerInTriggerZone: Bool { containsTriggerPoint(NSEvent.mouseLocation) }
+
+    private func containsTriggerPoint(_ point: CGPoint) -> Bool {
+        if notchFrame.contains(point) { return true }
+        // During a transition the panel window can still be dashboard-sized.
+        guard recessedFrame.contains(point), windowFrame.contains(point) else { return false }
+        let local = CGPoint(x: point.x - recessedFrame.minX, y: recessedFrame.maxY - point.y)
+        return TopAttachedPanelShape(topRadius: 0, bottomRadius: 12)
+            .path(in: CGRect(origin: .zero, size: recessedFrame.size)).contains(local)
+    }
+
+    private func handleClick(at point: CGPoint, modifiers: NSEvent.ModifierFlags, deliveredToPanel: Bool) {
+        if island.isExpanded {
+            if !windowFrame.contains(point) { island.collapse() }
+        } else if !deliveredToPanel, notchFrame.contains(point) {
+            if modifiers.contains(.option) { island.cycle() } else { island.expand() }
         }
-        island.collapse()
+    }
+
+    func triggerModeDidChange() {
+        island.pointerEntered(pointerInTriggerZone)
     }
 
     private func handleMouseMoved() {
-        guard let panel, let screen = panel.screen else { return }
+        guard let panel else { return }
         let mouse = NSEvent.mouseLocation
-        let previous = previousMouseLocation
-        previousMouseLocation = mouse
 
         if island.isExpanded {
             if panel.frame.contains(mouse) {
@@ -611,18 +641,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
             return
         }
 
-        let activationZone = NSRect(
-            x: panel.frame.minX,
-            y: screen.frame.maxY - 44,
-            width: panel.frame.width,
-            height: 44
-        )
-        let wasInside = previous.map { activationZone.contains($0) } ?? false
-        if activationZone.contains(mouse), !wasInside {
-            island.zoneEntered()
-        } else if !activationZone.contains(mouse) {
-            island.pointerEntered(false)
-        }
+        island.pointerEntered(containsTriggerPoint(mouse))
     }
 
     private func reportGeometryFailure(_ message: String) {
