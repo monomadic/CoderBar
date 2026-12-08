@@ -79,6 +79,8 @@ final class NotchPanelController: NSWindowController, ObservableObject {
     private var resizeTask: Task<Void, Never>?
     private var frameAnimationTimer: Timer?
     private var recessedFrame = NSRect.zero
+    private var openedFromKeyboard = false
+    private var previousApplication: NSRunningApplication?
     private var notchFrame = NSRect.zero
     /// The reference panel changes its real window frame continuously. Keeping
     /// the top edge fixed while width and height animate avoids the flash/jump
@@ -292,7 +294,27 @@ final class NotchPanelController: NSWindowController, ObservableObject {
         RunLoop.main.add(timer, forMode: .common)
     }
 
+    func toggleFromKeyboard() {
+        if island.isExpanded {
+            island.collapse()
+            return
+        }
+        previousApplication = NSApp.isActive ? nil : NSWorkspace.shared.frontmostApplication
+        openedFromKeyboard = true
+        island.expand()
+        NSApp.activate()
+        panel?.makeKeyAndOrderFront(nil)
+    }
+
     func setExpanded(_ expanded: Bool) {
+        if !expanded, openedFromKeyboard {
+            openedFromKeyboard = false
+            if NSApp.isActive, let previousApplication, !previousApplication.isTerminated {
+                NSApp.yieldActivation(to: previousApplication)
+                previousApplication.activate()
+            }
+            previousApplication = nil
+        }
         resizeTask?.cancel()
         logFrame(reason: "transition requested expanded=\(expanded)")
         position(expanded: expanded, animated: true)
@@ -457,6 +479,10 @@ final class NotchPanelController: NSWindowController, ObservableObject {
     }
 
     private func handlePanelShortcut(_ event: NSEvent) -> Bool {
+        if openedFromKeyboard, event.window === panel, event.keyCode == 53 {
+            island.collapse()
+            return true
+        }
         guard model.panelShortcutsEnabled, island.isExpanded else { return false }
         if panel?.firstResponder is NSTextView { return false }
 
@@ -558,7 +584,11 @@ final class NotchPanelController: NSWindowController, ObservableObject {
     }
 
     private func focusedApplicationScreen() -> NSScreen? {
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        // Keep following the invoking app’s screen while the keyboard panel has focus.
+        let focusedApp = openedFromKeyboard && frontmost == NSRunningApplication.current
+            ? previousApplication ?? frontmost : frontmost
+        guard let pid = focusedApp?.processIdentifier,
               let windowList = CGWindowListCopyWindowInfo(
                 [.optionOnScreenOnly, .excludeDesktopElements],
                 kCGNullWindowID
@@ -618,7 +648,10 @@ final class NotchPanelController: NSWindowController, ObservableObject {
 
     private func handleClick(at point: CGPoint, modifiers: NSEvent.ModifierFlags, deliveredToPanel: Bool) {
         if island.isExpanded {
-            if !windowFrame.contains(point) { island.collapse() }
+            if !windowFrame.contains(point) {
+                previousApplication = nil
+                island.collapse()
+            }
         } else if !deliveredToPanel, notchFrame.contains(point) {
             if modifiers.contains(.option) { island.cycle() } else { island.expand() }
         }
@@ -633,6 +666,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
         let mouse = NSEvent.mouseLocation
 
         if island.isExpanded {
+            guard !openedFromKeyboard else { return }
             if panel.frame.contains(mouse) {
                 island.cancelScheduledCollapse()
             } else {

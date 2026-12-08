@@ -118,6 +118,17 @@ final class AppModel: ObservableObject {
     @Published var soundOnApproval: Bool {
         didSet { UserDefaults.standard.set(soundOnApproval, forKey: "soundOnApproval") }
     }
+    @Published var globalShortcutEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(globalShortcutEnabled, forKey: "globalShortcutEnabled")
+            configureGlobalShortcut()
+        }
+    }
+    @Published private(set) var globalShortcutError: String?
+    private lazy var globalShortcut = GlobalPanelShortcut { [weak self] in
+        self?.islandController?.toggleFromKeyboard()
+    }
+
     @Published var panelShortcutsEnabled: Bool {
         didSet { UserDefaults.standard.set(panelShortcutsEnabled, forKey: "panelShortcutsEnabled") }
     }
@@ -241,6 +252,7 @@ final class AppModel: ObservableObject {
             ? true : d.bool(forKey: "soundOnCompletion")
         soundOnApproval = d.object(forKey: "soundOnApproval") == nil
             ? true : d.bool(forKey: "soundOnApproval")
+        globalShortcutEnabled = d.object(forKey: "globalShortcutEnabled") as? Bool ?? true
         panelShortcutsEnabled = d.object(forKey: "panelShortcutsEnabled") == nil
             ? true : d.bool(forKey: "panelShortcutsEnabled")
         codexApprovalMode = d.string(forKey: "codexApprovalMode") ?? "followFocus"
@@ -270,6 +282,7 @@ final class AppModel: ObservableObject {
         showOnboarding = !hooksConfigured
         if launchAtLogin { installLaunchAgent() }
         islandController = NotchPanelController(model: self)
+        configureGlobalShortcut()
         startDesktopSessionDiscovery()
     }
 
@@ -316,7 +329,20 @@ final class AppModel: ObservableObject {
         serverPort = server.port
     }
 
+    private func configureGlobalShortcut() {
+        globalShortcutError = nil
+        if globalShortcutEnabled {
+            let status = globalShortcut.register()
+            if status != 0 {
+                globalShortcutError = "Couldn’t register ⌃⌥Space (error \(status)). Check for a conflicting shortcut, then turn this option off and on to retry."
+            }
+        } else {
+            globalShortcut.unregister()
+        }
+    }
+
     func shutdown() {
+        globalShortcut.unregister()
         desktopSessionMonitor?.cancel()
         desktopSessionMonitor = nil
         server?.stop()

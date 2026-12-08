@@ -232,6 +232,12 @@ struct SettingsView: View {
 
     private var shortcutsContent: some View {
         VStack(alignment: .leading, spacing: 18) {
+            settingsGroup("Global shortcut") {
+                Toggle("Show or hide CoderBar with ⌃⌥Space", isOn: $model.globalShortcutEnabled)
+                if let error = model.globalShortcutError {
+                    Text(error).font(.caption).foregroundStyle(.secondary)
+                }
+            }
             settingsGroup("Panel shortcuts") {
                 Toggle("Enable panel keyboard shortcuts", isOn: $model.panelShortcutsEnabled)
                 shortcutRow("Collapse panel", key: "Esc")
