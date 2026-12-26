@@ -380,7 +380,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
         let sessions = model.store?.visibleActiveSessions ?? []
         return CGSize(
             width: model.panelWidth,
-            height: IslandMetrics.expandedHeight(
+            height: island.searching ? model.maxPanelHeight : IslandMetrics.expandedHeight(
                 sessions: sessions,
                 showTasks: model.showTasks,
                 showSubagents: model.showSubagents,
@@ -478,7 +478,48 @@ final class NotchPanelController: NSWindowController, ObservableObject {
         }
     }
 
+    func toggleSearch() {
+        island.cancelScheduledCollapse()
+        island.searchSelection = 0
+        island.searching.toggle()
+        if island.searching {
+            if !openedFromKeyboard {
+                previousApplication = NSApp.isActive ? nil : NSWorkspace.shared.frontmostApplication
+                openedFromKeyboard = true
+            }
+            NSApp.activate()
+            panel?.makeKeyAndOrderFront(nil)
+        }
+        position(expanded: true, animated: true)
+    }
+
+    func openHistory(_ url: URL) -> Bool {
+        guard NSWorkspace.shared.open(url) else { return false }
+        previousApplication = nil
+        island.collapse()
+        return true
+    }
+
     private func handlePanelShortcut(_ event: NSEvent) -> Bool {
+        if island.isExpanded, event.window === panel {
+            if island.searching {
+                if [125, 126].contains(event.keyCode), island.searchCount > 0 {
+                    let next = island.searchSelection + (event.keyCode == 125 ? 1 : -1)
+                    island.searchSelection = min(max(0, next), island.searchCount - 1)
+                    return true
+                }
+                if event.keyCode == 53 {
+                    toggleSearch()
+                    return true
+                }
+                return false
+            }
+            if model.panelShortcutsEnabled, !(panel?.firstResponder is NSTextView),
+               event.characters == "/", event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                toggleSearch()
+                return true
+            }
+        }
         if openedFromKeyboard, event.window === panel, event.keyCode == 53 {
             island.collapse()
             return true

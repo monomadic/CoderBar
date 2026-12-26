@@ -17,6 +17,9 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var isPeeking = false
     var recessedHeight: CGFloat { compactHeight + (isPeeking ? 5 : 0) }
 
+    @Published var searching = false
+    @Published var searchSelection = 0
+    var searchCount = 0
     @Published var isExpanded = false
     @Published var isAlertFlashing = false
     @Published var cycleIndex = 0
@@ -104,6 +107,7 @@ final class NotchViewModel: ObservableObject {
             .timingCurve(0.42, 0.00, 0.58, 1.00,
                          duration: model?.collapseDurationSeconds ?? 0.10)
         ) {
+            searching = false
             isExpanded = false
         }
         controller?.setExpanded(false)

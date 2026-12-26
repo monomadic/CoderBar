@@ -23,6 +23,7 @@ This is [monomadic's fork](https://github.com/monomadic/CoderBar) of [helloyulif
 - **Return to work:** click a session to activate the associated app, terminal, or tmux pane, depending on the integration. Completed activity is simply labeled **Done**.
 - **Respond when supported:** hook integrations can surface approval requests, plan reviews, questions, task plans, and sub-agents. Available controls depend on the agent and event source.
 - **Global shortcut:** press Control–Option–Space from any app to open or close CoderBar. Escape dismisses a keyboard-opened panel. Toggle the shortcut in Settings → Shortcuts.
+- **History search:** press / in the focused panel or click the magnifying glass. Type words in any order to match local Codex and Claude session titles, project paths, app names and available Codex opening prompts. Results appear newest first, including archived records. Use ↑/↓ and Return to reopen a session, or Esc to return to live sessions. Search does not scan full transcripts.
 - **Tune it:** open the gear button for display placement, panel size, visible fields, notifications, sound, and hover behavior.
 
 ## What changed in this fork

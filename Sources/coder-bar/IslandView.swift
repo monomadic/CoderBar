@@ -140,7 +140,9 @@ struct IslandView: View {
             panelTopBar
                 .frame(height: island.expandedHeaderHeight)
 
-            if let store = model.store, !activeSessions.isEmpty {
+            if island.searching {
+                HistorySearchView(island: island)
+            } else if let store = model.store, !activeSessions.isEmpty {
                 SessionDashboard(store: store, island: island)
             } else {
                 idleState
@@ -172,6 +174,14 @@ struct IslandView: View {
             }
 
             Spacer(minLength: 16)
+
+            Button {
+                island.controller?.toggleSearch()
+            } label: {
+                Image(systemName: island.searching ? "xmark" : "magnifyingglass")
+                    .frame(width: 18, height: 18)
+            }
+            .help(island.searching ? "Close search (Esc)" : "Search history (/)")
 
             Button {
                 model.soundsEnabled.toggle()

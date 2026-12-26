@@ -608,7 +608,7 @@ public enum DesktopSessionDiscovery {
 
     // MARK: - Claude App
 
-    private struct ClaudeSessionRecord: Decodable {
+    struct ClaudeSessionRecord: Decodable {
         let sessionId: String
         let cliSessionId: String?
         let title: String?
