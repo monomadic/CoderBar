@@ -7,7 +7,9 @@ public struct HistoryEntry: Identifiable, Sendable {
     public let project: String
     public let date: Date
     public var app: String { id.scheme == "codex" ? "Codex" : "Claude" }
-    private let searchable: String
+    var transcript: URL?
+    public internal(set) var excerpt: String?
+    let searchable: String
 
     init(link: URL, title: String, project: String, date: Date, prompt: String = "") {
         id = link
@@ -17,7 +19,7 @@ public struct HistoryEntry: Identifiable, Sendable {
         searchable = Self.fold([title, project, prompt, link.scheme ?? ""].joined(separator: " "))
     }
 
-    private static func fold(_ text: String) -> String {
+    static func fold(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
     }
 
@@ -69,6 +71,25 @@ public struct HistoryEntry: Identifiable, Sendable {
             }
             break
         }
+        let fm = FileManager.default
+        for folder in ["sessions", "archived_sessions"] {
+            guard let files = fm.enumerator(at: codex.appendingPathComponent(folder),
+                                            includingPropertiesForKeys: nil) else { continue }
+            for case let file as URL in files {
+                let plain = file.pathExtension == "zst" ? file.deletingPathExtension() : file
+                guard plain.pathExtension == "jsonl",
+                      let link = SessionDeepLink.codex(threadID: String(plain.deletingPathExtension().lastPathComponent.suffix(36))),
+                      entries[link] != nil else { continue }
+                if entries[link]?.transcript == nil || file == plain { entries[link]?.transcript = file }
+            }
+        }
+        var transcripts: [String: URL] = [:]
+        if let files = fm.enumerator(at: home.appendingPathComponent(".claude/projects"),
+                                     includingPropertiesForKeys: nil) {
+            for case let file as URL in files where file.pathExtension == "jsonl" {
+                transcripts[file.deletingPathExtension().lastPathComponent] = file
+            }
+        }
         let support = home.appendingPathComponent("Library/Application Support/Claude")
         for name in ["claude-code-sessions", "local-agent-mode-sessions"] {
             guard let files = FileManager.default.enumerator(at: support.appendingPathComponent(name),
@@ -80,6 +101,8 @@ public struct HistoryEntry: Identifiable, Sendable {
                 let time = record.lastActivityAt ?? record.createdAt ?? 0
                 entries[link] = Self(link: link, title: record.title ?? "", project: record.cwd ?? "",
                                      date: Date(timeIntervalSince1970: Double(time) / 1000))
+                entries[link]?.transcript = record.cliSessionId.flatMap { transcripts[$0] }
+                    ?? transcripts[String(record.sessionId.dropFirst(6))]
             }
         }
         return entries.values.sorted { $0.date > $1.date }
