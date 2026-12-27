@@ -84,6 +84,7 @@ final class NotchViewModel: ObservableObject {
         ) {
             isExpanded = true
         }
+        controller?.updateSearchShortcut()
         cooldownUntil = .distantPast
         if transient {
             collapseTimer?.invalidate()

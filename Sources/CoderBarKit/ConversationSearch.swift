@@ -1,12 +1,33 @@
 import Foundation
 
-// Only retain conversation text in memory. Recheck the file stamp on each panel visit.
+import CryptoKit
 public actor ConversationSearch {
-    public static let shared = ConversationSearch()
-    private struct Document {
+    public static let shared = ConversationSearch(directory: FileManager.default
+        .urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("dev.coderbar.app/History-v1", isDirectory: true))
+    private let directory: URL?
+    public private(set) var persistenceFailed = false
+
+    public init(directory: URL? = nil) {
+        self.directory = directory
+        if let directory {
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+            } catch { persistenceFailed = true }
+        }
+    }
+
+    private func cacheURL(_ file: URL) -> URL? {
+        guard let directory else { return nil }
+        let hash = SHA256.hash(data: Data(file.path.utf8))
+        return directory.appendingPathComponent(hash.map { String(format: "%02x", $0) }.joined() + ".idx")
+    }
+
+    private struct Document: Codable {
         let date: Date
         let size: Int
-        let compressed: NSData
+        let compressed: Data
         let folded: Data
     }
     private var documents: [URL: Document] = [:]
@@ -14,21 +35,40 @@ public actor ConversationSearch {
     public func prepare(_ entries: [HistoryEntry]) -> [HistoryEntry] {
         let paths = Set(entries.compactMap(\.transcript))
         documents = documents.filter { paths.contains($0.key) }
-        return entries.filter { entry in
-            guard let file = entry.transcript else { return false }
+        if let directory, let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path) {
+            let keep = Set(paths.compactMap { cacheURL($0)?.lastPathComponent })
+            for name in files where name.hasSuffix(".idx") && !keep.contains(name) {
+                do { try FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
+                catch { persistenceFailed = true }
+            }
+        }
+        var pending: [HistoryEntry] = []
+        for entry in entries {
+            guard let file = entry.transcript else { continue }
+            if documents[file] == nil, let url = cacheURL(file),
+               let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
+                documents[file] = try? PropertyListDecoder().decode(Document.self, from: data)
+            }
             guard let doc = documents[file],
                   let values = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
                   doc.date == values.contentModificationDate, doc.size == values.fileSize else {
                 documents[file] = nil
-                return true
+                pending.append(entry)
+                continue
             }
-            return false
         }
+        return pending
     }
 
     public func index(_ entry: HistoryEntry) async -> Bool {
         guard let file = entry.transcript, let doc = await Self.document(entry) else { return false }
         documents[file] = doc
+        if let url = cacheURL(file) {
+            do {
+                let data = try PropertyListEncoder().encode(doc)
+                try data.write(to: url, options: .atomic)
+            } catch { persistenceFailed = true }
+        }
         return true
     }
 
@@ -51,7 +91,7 @@ public actor ConversationSearch {
               let text = Self.read(file, codex: entry.id.scheme == "codex") else { return nil }
         return autoreleasepool {
             guard let compressed = try? (Data(text.utf8) as NSData).compressed(using: .lz4) else { return nil }
-            return Document(date: date, size: size, compressed: compressed,
+            return Document(date: date, size: size, compressed: compressed as Data,
                             folded: Data(HistoryEntry.fold(text).utf8))
         }
     }
@@ -68,7 +108,7 @@ public actor ConversationSearch {
             if !missing.isEmpty {
                 guard let doc, missing.allSatisfy({ doc.folded.range(of: $0.1) != nil }) else { continue }
                 entry.excerpt = autoreleasepool {
-                    guard let data = try? doc.compressed.decompressed(using: .lz4) else { return nil }
+                    guard let data = try? (doc.compressed as NSData).decompressed(using: .lz4) else { return nil }
                     return Self.excerpt(String(decoding: data as Data, as: UTF8.self), word: missing[0].0)
                 }
             }

@@ -110,7 +110,23 @@ final class NotchPanelController: NSWindowController, ObservableObject {
         fatalError("init(coder:) is not supported")
     }
 
+    private lazy var hoverSearch = GlobalPanelShortcut(slash: true) { [weak self] in
+        guard let self, self.island.isExpanded, !self.island.searching else { return }
+        self.toggleSearch()
+    }
+
+    func updateSearchShortcut() {
+        if island.isExpanded, !island.searching, model.panelShortcutsEnabled,
+           !openedFromKeyboard, panel?.isKeyWindow != true,
+           windowFrame.contains(NSEvent.mouseLocation) || pointerInTriggerZone {
+            _ = hoverSearch.register()
+        } else {
+            hoverSearch.unregister()
+        }
+    }
+
     func shutdown() {
+        hoverSearch.unregister()
         frameAnimationTimer?.invalidate()
         frameAnimationTimer = nil
         resizeTask?.cancel()
@@ -169,6 +185,13 @@ final class NotchPanelController: NSWindowController, ObservableObject {
         )
         panel.contentView = container
         window = panel
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            notificationObservers.append(NotificationCenter.default.addObserver(
+                forName: name, object: panel, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateSearchShortcut() }
+            })
+        }
     }
 
     func show() {
@@ -307,6 +330,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
     }
 
     func setExpanded(_ expanded: Bool) {
+        if !expanded { hoverSearch.unregister() }
         if !expanded, openedFromKeyboard {
             openedFromKeyboard = false
             if NSApp.isActive, let previousApplication, !previousApplication.isTerminated {
@@ -481,6 +505,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
     func toggleSearch() {
         island.cancelScheduledCollapse()
         island.searchSelection = 0
+        hoverSearch.unregister()
         island.searching.toggle()
         if island.searching {
             if !openedFromKeyboard {
@@ -501,7 +526,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
     }
 
     private func handlePanelShortcut(_ event: NSEvent) -> Bool {
-        if island.isExpanded, event.window === panel {
+        if island.isExpanded, event.window === panel || (event.window == nil && panel?.isKeyWindow == true) {
             if island.searching {
                 if [125, 126].contains(event.keyCode), island.searchCount > 0 {
                     let next = island.searchSelection + (event.keyCode == 125 ? 1 : -1)
@@ -705,6 +730,7 @@ final class NotchPanelController: NSWindowController, ObservableObject {
     private func handleMouseMoved() {
         guard let panel else { return }
         let mouse = NSEvent.mouseLocation
+        updateSearchShortcut()
 
         if island.isExpanded {
             guard !openedFromKeyboard else { return }

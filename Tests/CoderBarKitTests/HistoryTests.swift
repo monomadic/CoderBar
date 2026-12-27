@@ -44,7 +44,8 @@ struct HistoryTests {
         precondition(HistoryEntry.matches(entries, query: "search cafe").map(\.app) == ["Codex"])
         precondition(HistoryEntry.matches(entries, query: "missing").isEmpty)
         precondition(HistoryEntry.matches(entries, query: "").count == 2)
-        let engine = ConversationSearch()
+        let directory = home.appendingPathComponent("cache")
+        let engine = ConversationSearch(directory: directory)
         let pending = await engine.prepare(entries)
         precondition(pending.count == 2)
         for entry in pending {
@@ -59,16 +60,25 @@ struct HistoryTests {
         precondition(claudeHits.map(\.app) == ["Claude"])
         let excluded = await engine.search(entries, query: "excluded")
         precondition(excluded.isEmpty)
-        let cached = await engine.prepare(entries)
+        let restarted = ConversationSearch(directory: directory)
+        let cached = await restarted.prepare(entries)
+        let restored = await restarted.search(entries, query: "cafe resume")
+        precondition(restored.first?.excerpt?.contains("Later résumé") == true)
         precondition(cached.isEmpty)
         try "".write(to: rollout, atomically: true, encoding: .utf8)
-        let changed = await engine.prepare(entries)
+        let changed = await restarted.prepare(entries)
         precondition(changed.map(\.app) == ["Codex"])
+        let staleHits = await restarted.search(entries, query: "pineapple")
+        precondition(staleHits.isEmpty)
+        _ = await restarted.prepare([])
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        precondition(remaining.isEmpty)
         if CommandLine.arguments.contains("--local") {
             let start = Date()
             let local = HistoryEntry.load()
             print(Dictionary(grouping: local, by: \.app).mapValues(\.count), Date().timeIntervalSince(start))
-            let search = ConversationSearch.shared
+            let cache = home.appendingPathComponent("benchmark")
+            let search = ConversationSearch(directory: cache)
             let pending = await search.prepare(local)
             print("Transcripts", Dictionary(grouping: pending, by: \.app).mapValues(\.count))
             var failed = 0
@@ -76,9 +86,13 @@ struct HistoryTests {
                 failed += await search.indexBatch(pending[i..<min(i + 4, pending.count)])
             }
             print("Indexed in", Date().timeIntervalSince(start), "failures", failed)
+            let warm = ConversationSearch(directory: cache)
+            let beforeRestart = Date()
+            let updates = await warm.prepare(local)
+            print("Restart", Date().timeIntervalSince(beforeRestart), "changed", updates.count)
             for q in ["coderbar", "history search", "the"] {
                 let before = Date()
-                let hits = await search.search(local, query: q)
+                let hits = await warm.search(local, query: q)
                 print(q, hits.count, hits.filter { $0.excerpt != nil }.count, Date().timeIntervalSince(before))
             }
         }

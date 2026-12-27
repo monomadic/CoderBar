@@ -130,7 +130,10 @@ final class AppModel: ObservableObject {
     }
 
     @Published var panelShortcutsEnabled: Bool {
-        didSet { UserDefaults.standard.set(panelShortcutsEnabled, forKey: "panelShortcutsEnabled") }
+        didSet {
+            UserDefaults.standard.set(panelShortcutsEnabled, forKey: "panelShortcutsEnabled")
+            islandController?.updateSearchShortcut()
+        }
     }
     @Published var codexApprovalMode: String {
         didSet { UserDefaults.standard.set(codexApprovalMode, forKey: "codexApprovalMode") }
