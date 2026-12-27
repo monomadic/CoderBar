@@ -45,12 +45,13 @@ struct HistorySearchView: View {
                     ScrollView {
                         LazyVStack(spacing: 2) {
                             ForEach(results) { item in
+                                let selected = selectedID == item.id
                                 Button { open(item) } label: {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(item.title.isEmpty ? "Untitled session" : item.title)
                                             .lineLimit(2)
                                         if let excerpt = item.excerpt {
-                                            Text(excerpt).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                                            Text(excerpt).font(.callout).foregroundStyle(selected ? Color.white : .secondary).lineLimit(3)
                                         }
                                         HStack {
                                             Text(item.app)
@@ -58,10 +59,11 @@ struct HistorySearchView: View {
                                             Spacer()
                                             Text(item.date, style: .date)
                                         }
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .font(.caption).foregroundStyle(selected ? Color.white : .secondary)
                                     }
+                                    .foregroundStyle(selected ? Color.white : .primary)
                                     .padding(8)
-                                    .background(selectedID == item.id ? Color.accentColor.opacity(0.35) : .clear,
+                                    .background(selected ? Color(red: 0.05, green: 0.35, blue: 0.79) : .clear,
                                                 in: RoundedRectangle(cornerRadius: 8))
                                     .contentShape(Rectangle())
                                 }
