@@ -65,12 +65,72 @@ struct HistoryTests {
         let restored = await restarted.search(entries, query: "cafe resume")
         precondition(restored.first?.excerpt?.contains("Later résumé") == true)
         precondition(cached.isEmpty)
+
+        func append(_ data: Data, to file: URL) throws {
+            let writer = try FileHandle(forWritingTo: file)
+            defer { try? writer.close() }
+            try writer.seekToEnd()
+            try writer.write(contentsOf: data)
+        }
+
+        func refresh(_ search: ConversationSearch, app: String, offset: Int) async {
+            let updates = await search.prepare(entries)
+            precondition(updates.map(\.app) == [app])
+            let failures = await search.indexBatch(updates[...])
+            let start = await search.lastReadOffset
+            precondition(failures == 0 && start == UInt64(offset))
+        }
+
+        // Both original transcripts end with valid objects without newlines.
+        let transcript = projects.appendingPathComponent("\(id).jsonl")
+        let fruit = #"{"type":"user","message":{"role":"user","content":"Pêche"}}"#
+        let bytes = Data((fruit + "\n").utf8)
+        let split = bytes.firstIndex(of: 0xc3)! + 1
+        try append(Data("\n".utf8) + bytes.prefix(split), to: transcript)
+        await refresh(restarted, app: "Claude", offset: chat.split(separator: "\n")[0].utf8.count + 1)
+        let incomplete = await restarted.search(entries, query: "peche")
+        precondition(incomplete.isEmpty)
+        try append(bytes.dropFirst(split), to: transcript)
+        let resumed = ConversationSearch(directory: directory)
+        await refresh(resumed, app: "Claude", offset: chat.utf8.count + 1)
+        let combined = await resumed.search(entries, query: "peche marmalade oranges")
+        precondition(combined.first?.excerpt?.contains("Pêche") == true)
+
+        let newRow = messages.components(separatedBy: "\n")[0].replacingOccurrences(of: "Pineapple", with: "Kiwi")
+        try append(Data(("\n" + newRow + "\n").utf8), to: rollout)
+        await refresh(resumed, app: "Codex", offset: messages.utf8.count - messages.split(separator: "\n").last!.utf8.count)
+        let across = await resumed.search(entries, query: "pineapple kiwi resume")
+        precondition(across.map(\.app) == ["Codex"])
+
+        // An in-place rewrite followed by growth must invalidate the old prefix.
+        let writer = try FileHandle(forWritingTo: rollout)
+        try writer.truncate(atOffset: 0)
+        try writer.write(contentsOf: Data((String(repeating: "broken\n", count: 200) + newRow).utf8))
+        try writer.close()
+        await refresh(resumed, app: "Codex", offset: 0)
+        let overwritten = await resumed.search(entries, query: "pineapple")
+        precondition(overwritten.isEmpty)
+        try (String(repeating: "broken\n", count: 300) + messages).write(to: rollout, atomically: true, encoding: .utf8)
+        await refresh(resumed, app: "Codex", offset: 0)
+        let replaced = await resumed.search(entries, query: "kiwi")
+        precondition(replaced.isEmpty)
+        let large = String(repeating: newRow + "\n", count: 10_000)
+        try large.write(to: rollout, atomically: true, encoding: .utf8)
+        await refresh(resumed, app: "Codex", offset: 0)
+        try append(Data(messages.utf8), to: rollout)
+        await refresh(resumed, app: "Codex", offset: large.utf8.count)
+        let largeHits = await resumed.search(entries, query: "kiwi resume")
+        precondition(largeHits.map(\.app) == ["Codex"])
+
         try "".write(to: rollout, atomically: true, encoding: .utf8)
-        let changed = await restarted.prepare(entries)
+        let changed = await resumed.prepare(entries)
         precondition(changed.map(\.app) == ["Codex"])
-        let staleHits = await restarted.search(entries, query: "pineapple")
+        let staleHits = await resumed.search(entries, query: "pineapple")
         precondition(staleHits.isEmpty)
-        _ = await restarted.prepare([])
+        await refresh(resumed, app: "Codex", offset: 0)
+        let emptyHits = await resumed.search(entries, query: "pineapple")
+        precondition(emptyHits.isEmpty)
+        _ = await resumed.prepare([])
         let remaining = try FileManager.default.contentsOfDirectory(atPath: directory.path)
         precondition(remaining.isEmpty)
         if CommandLine.arguments.contains("--local") {
